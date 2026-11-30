@@ -167,7 +167,7 @@ def body_trajectory_root(parents, mapped, strict=True):
     return next(iter(roots))
 
 
-def body_mapping(kind, bones, semantic=None, return_report=False):
+def body_mapping(kind, bones, semantic=None, return_report=False, *, parents=None):
     """Map a rig to the 22 humanoid bones in NAMES order.
 
     kind: 'mixamo' | 'vrm' | anything else -> MMD/PMX (semi-standard names).
@@ -199,6 +199,22 @@ def body_mapping(kind, bones, semantic=None, return_report=False):
         res = [semantic.get(n) if semantic.get(n) in names else None for n in VRM]
     else:
         res, report['ambiguous'] = _resolve_mmd(names)
+        # Middle torso bone: accept '上半身１/3/３' only when it sits between
+        # 上半身 and 上半身2 (upstream rule). A torso-like bone wired elsewhere is
+        # rejected; a rig with no such bone at all still falls back below.
+        if parents is not None and res[3] is not None and res[9] is not None:
+            def torso_like(n):
+                return n in names and _split_side(n)[0] in ('上半身1', '上半身3')
+            middle = parents.get(res[9])
+            fits = middle is not None and torso_like(middle) and parents.get(middle) == res[3]
+            bad = ValueError('Unsupported humanoid mapping, missing: Spine1 (hierarchy mismatch)')
+            if res[6] is None:
+                if fits:
+                    res[6] = middle
+                elif middle is not None and torso_like(middle):
+                    raise bad
+            elif res[6] != PMX[6] and torso_like(res[6]) and not (middle == res[6] and fits):
+                raise bad
 
     res, filled, missing = _fill_fallbacks(res)
     report['filled'] = filled
